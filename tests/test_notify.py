@@ -101,3 +101,18 @@ def test_render_without_transfers():
     assert subject == "J12 : gardez votre équipe"
     assert "samedi 28 novembre à 19 h 30" in html        # heure de Bruxelles
     assert "reportez vos transferts gratuits (2)" in html and "Haaland" in text
+
+
+def test_paused_database_fails_loudly(setup, monkeypatch):
+    latest, *_ = setup
+
+    class DownStore:
+        def __init__(self, *a): pass
+        def confirmed(self): raise notify.requests.ConnectionError("Failed to resolve 'x.supabase.co'")
+        def purge_unconfirmed(self): pass
+
+    monkeypatch.setattr(notify, "Store", DownStore)
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_test")
+    # même hors de la fenêtre d'envoi, une base en pause doit faire échouer l'étape
+    assert notify.main(["--data", latest]) == 1

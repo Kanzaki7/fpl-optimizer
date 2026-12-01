@@ -50,10 +50,11 @@ jobs:
             git push
           fi
       # la veille de chaque date limite (ou sur demande) : transferts conseillés
-      # par e-mail ; un échec ici n'empêche jamais la mise à jour des données
+      # par e-mail. Étape placée après le commit : un échec ici n'empêche pas la
+      # mise à jour des données, mais l'exécution apparaît en échec (et GitHub
+      # prévient par e-mail) au lieu de passer inaperçue.
       - name: Alertes e-mail
         if: steps.pipeline.outcome == 'success'
-        continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

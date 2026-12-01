@@ -164,10 +164,6 @@ def main(argv=None):
 
     meta, players = load_players(args.data)
     gw = meta["next_gw"]
-    if not args.force and not due(meta.get("deadline"), datetime.now(timezone.utc)):
-        log.info("J%s : date limite %s, hors de la fenêtre d'envoi.", gw, meta.get("deadline"))
-        return 0
-
     url, key = os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_SECRET_KEY")
     sender, password = os.environ.get("GMAIL_USER"), os.environ.get("GMAIL_APP_PASSWORD")
     site = os.environ.get("SITE_URL", "https://fpl-optimizer-beta.vercel.app").rstrip("/")
@@ -175,10 +171,25 @@ def main(argv=None):
         log.info("Alertes désactivées : SUPABASE_URL ou SUPABASE_SECRET_KEY manquant.")
         return 0
     store = Store(url, key)
-    subs = [s for s in store.confirmed() if args.force or s.get("last_sent_gw") != gw]
+
+    # Chaque jour, même hors fenêtre : lire la base la garde active. Supabase
+    # met en pause un projet gratuit sans activité pendant 7 jours, et un
+    # projet en pause ne répond plus du tout (c'est ce qui a bloqué la J13).
+    try:
+        confirmed = store.confirmed()
+        store.purge_unconfirmed()
+    except requests.RequestException as e:
+        log.error("Supabase injoignable (projet en pause ? à réactiver dans le tableau de bord) : %s",
+                  str(e).split("\n")[0][:200])
+        return 1
+
+    if not args.force and not due(meta.get("deadline"), datetime.now(timezone.utc)):
+        log.info("J%s : date limite %s, hors de la fenêtre d'envoi (%d abonné(s)).",
+                 gw, meta.get("deadline"), len(confirmed))
+        return 0
+    subs = [s for s in confirmed if args.force or s.get("last_sent_gw") != gw]
     log.info("J%s : %d abonné(s) à prévenir.", gw, len(subs))
     if not subs:
-        store.purge_unconfirmed()
         return 0
     if not args.dry_run and (not sender or not password):
         log.error("GMAIL_USER ou GMAIL_APP_PASSWORD manquant.")
@@ -224,7 +235,6 @@ def main(argv=None):
     finally:
         if smtp is not None:
             smtp.quit()
-    store.purge_unconfirmed()
     log.info("Envoyés : %d, en erreur : %d", sent, failed)
     return 1 if failed and not sent else 0
 
